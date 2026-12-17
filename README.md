@@ -18,7 +18,7 @@ services:
       TPLINK__HOST: "router_host"
       TPLINK__PORT: 23
       MQTT__HOST: "mosquitto_host"
-      MQTT__PORT: 1883c
+      MQTT__PORT: 1883
       # MQTT__USERNAME: mqtt broker user
       # MQTT__PASSWORD: mqtt broker password
       # LOG_LEVEL: INFO # optional (default=INFO)
