@@ -114,8 +114,8 @@ class TpLinkRouterToMQTTCommunicator:
         hass_discovery_bandwidth = {
             "name": "bandWidth",
             "state_topic": "tplinkrouter/wifi",
-            "unique_id": "secmode_sensor",
-            "value_template": "{{ value_json.andWidth }}",
+            "unique_id": "bandwidth_sensor",
+            "value_template": "{{ value_json.bandWidth }}",
             "icon": "mdi:wifi",
             "device": device
         }
@@ -127,8 +127,15 @@ class TpLinkRouterToMQTTCommunicator:
 
     async def __aenter__(self):
         await self.telnet_communicator.__aenter__()
-        await self.client.__aenter__()
+        try:
+            await self.client.__aenter__()
+        except BaseException as exc:
+            await self.telnet_communicator.__aexit__(type(exc), exc, exc.__traceback__)
+            raise
+        return self
 
     async def __aexit__(self, exc_type, exc, tb):
-        await self.client.__aexit__(exc_type, exc, tb)
-        await self.telnet_communicator.__aexit__(exc_type, exc, tb)
+        try:
+            await self.client.__aexit__(exc_type, exc, tb)
+        finally:
+            await self.telnet_communicator.__aexit__(exc_type, exc, tb)
