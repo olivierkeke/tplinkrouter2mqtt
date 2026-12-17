@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from asyncio import QueueFull, Task
+from asyncio import QueueEmpty, QueueFull, Task
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
@@ -12,6 +12,10 @@ from telnetlib3 import TelnetReader, TelnetWriter
 from .tplink_config import REFRESH_CMD, frame_to_dict, GET_SERIAL_CMD, serial_pattern
 
 
+STATE_QUEUE_MAXSIZE = 1
+COMMAND_QUEUE_MAXSIZE = 10
+
+
 @dataclass
 class TelnetCommunicator:
 
@@ -19,8 +23,12 @@ class TelnetCommunicator:
     password: str
     host: str
     port: int
-    state_message_queue: asyncio.Queue[Dict[str, str]] = field(default_factory=asyncio.Queue)
-    command_messsage_queue: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
+    state_message_queue: asyncio.Queue[Dict[str, str]] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=STATE_QUEUE_MAXSIZE)
+    )
+    command_messsage_queue: asyncio.Queue[str] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=COMMAND_QUEUE_MAXSIZE)
+    )
     reader: Optional[TelnetReader] = None
     writer: Optional[TelnetWriter] = None
     serial: Optional[str] = None
@@ -75,7 +83,12 @@ class TelnetCommunicator:
                     try:
                         self.state_message_queue.put_nowait(frame)
                     except QueueFull:
-                        logging.warning('State message queue is full')
+                        # Keep the most recent state instead of dropping it.
+                        try:
+                            self.state_message_queue.get_nowait()
+                        except QueueEmpty:
+                            pass
+                        self.state_message_queue.put_nowait(frame)
                 except TypeError:
                     logging.debug("malformed frame: %s", frame)
             else:
