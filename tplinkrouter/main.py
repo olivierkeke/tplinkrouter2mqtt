@@ -10,12 +10,33 @@ from tplinkrouter.settings import Settings
 
 
 def parse_log(log_level: Union[str, int]) -> int:
-    if isinstance(log_level, int):
+    if isinstance(log_level, int) and not isinstance(log_level, bool):
         return log_level
-    elif isinstance(log_level, str):
-        return eval(f'logging.{log_level}')
-    else:
-        raise ValueError(f'{log_level} is not a valid log level')
+    if isinstance(log_level, str):
+        level = getattr(logging, log_level, None)
+        if isinstance(level, int):
+            return level
+    raise ValueError(f'{log_level} is not a valid log level')
+
+
+async def run_communicators(mqtt_communicator, telnet_communicator):
+    tasks = [
+        task for task in (
+            asyncio.create_task(mqtt_communicator.publish_state()),
+            asyncio.create_task(mqtt_communicator.listen_to_command()),
+            telnet_communicator.listen_task,
+            telnet_communicator.update_task,
+        ) if task is not None
+    ]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def launch():
@@ -43,13 +64,14 @@ async def launch():
         try:
             logging.info("launching MQTT listening and publishing task")
             async with mqtt_communicator:
-                await asyncio.gather(
-                    mqtt_communicator.publish_state(),
-                    mqtt_communicator.listen_to_command(),
-                )
+                await run_communicators(mqtt_communicator, telnet_communicator)
             logging.info("MQTT listening and publishing task terminated")
-        except:
-            logging.warning("Connection to telnet or mqtt server lost; Reconnecting in %i seconds ...", settings.delay_before_reconnection)
+        except Exception:
+            logging.warning(
+                "Connection to telnet or mqtt server lost; Reconnecting in %i seconds ...",
+                settings.delay_before_reconnection,
+                exc_info=True,
+            )
             await asyncio.sleep(settings.delay_before_reconnection)
 
 
